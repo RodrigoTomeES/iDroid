@@ -34,11 +34,15 @@ adb push -q "$REPO/scripts/kill-guests.sh" $D/kill-guests.sh
 # The host takes SIGTERM as a quiesce, writing its pipeline cache (up to 2.5 s): a new one waits
 # for it to end, as it still holds the socket, and kills it past 3 s; then waits for that too (up
 # to 2 s more: a thread in a driver's call can hold it), keeping host.pid where it is still there.
-adb shell "sh $M/kill-fast.sh; if [ -f $M/host.pid ]; then p=\$(cat $M/host.pid); kill \$p 2>/dev/null; \
-  i=0; while kill -0 \$p 2>/dev/null && [ \$i -lt 30 ]; do sleep 0.1; i=\$((i+1)); done; \
-  kill -9 \$p 2>/dev/null; \
-  i=0; while kill -0 \$p 2>/dev/null && [ \$i -lt 20 ]; do sleep 0.1; i=\$((i+1)); done; \
-  if kill -0 \$p 2>/dev/null; then echo \"the old host (\$p) did not end\"; exit 1; fi; fi; \
+# Only a process of host.pid that is still a gpu-host (its command line): one that ended may have
+# left its PID to another.
+adb shell "sh $M/kill-fast.sh; host() { grep -q gpu-host /proc/\$1/cmdline 2>/dev/null; }; \
+  if [ -f $M/host.pid ]; then p=\$(cat $M/host.pid); \
+  if host \$p; then kill \$p 2>/dev/null; \
+  i=0; while host \$p && [ \$i -lt 30 ]; do sleep 0.1; i=\$((i+1)); done; \
+  host \$p && kill -9 \$p 2>/dev/null; \
+  i=0; while host \$p && [ \$i -lt 20 ]; do sleep 0.1; i=\$((i+1)); done; \
+  if host \$p; then echo \"the old host (\$p) did not end\"; exit 1; fi; fi; fi; \
   rm -f $M/host.pid" || exit 1
 [ "${1:-}" = stop ] && exit 0
 # Core Animation without its offline pipeline manifest: one of its pipelines reads the alpha

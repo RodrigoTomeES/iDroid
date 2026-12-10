@@ -62,6 +62,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <atomic>
 #include <condition_variable>
 #include <map>
 #include <memory>
@@ -2680,6 +2681,12 @@ class Host {
 // the quiesce is not a call for a signal handler. SIGUSR1 and SIGUSR2 (main's dump thread's) are
 // blocked here too, before this thread starts, so that neither reaches it, nor any other thread
 // the host starts, where its default action would end the host.
+//
+// Before the host has started (its device made, `started`), a SIGTERM ends it at once, as the
+// signal's default action did: the app sends one where the host has not answered in time (Gpu's
+// start and probe), and a quiesce then could wait on a device creation that does not end.
+static std::atomic<bool> started{false};
+
 static void exit_on_sigterm() {
   sigset_t blocked;
   sigemptyset(&blocked);
@@ -2693,6 +2700,10 @@ static void exit_on_sigterm() {
   std::thread([set] {
     int sig = 0;
     while (sigwait(&set, &sig) != 0 || sig != SIGTERM) {
+    }
+    if (!started.load()) {
+      fprintf(stderr, "gpu-host: SIGTERM before the host started: exiting\n");
+      _exit(0);
     }
     fprintf(stderr, "gpu-host: SIGTERM: quiescing, then exiting\n");
     // Within the app's wait before it kills the host (Kernel.HOST_EXIT_MS, 3 s), so that the
@@ -2790,6 +2801,7 @@ int main(int argc, char** argv) {
   static DisplayOut display(say);
   if (relay && !display.start(mode_width, mode_height, relay)) relay = nullptr;
   if (!host.start(relay ? &display : nullptr, surface_ram_mib << 20)) return 1;
+  started.store(true);
   std::thread([dump_set] {
     for (int sig;;)
       if (sigwait(&dump_set, &sig) == 0) {
