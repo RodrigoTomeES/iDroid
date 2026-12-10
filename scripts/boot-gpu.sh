@@ -32,10 +32,14 @@ printf "pkill -9 -f 'ikernel --root'\nsleep 1\npkill -9 -f 'ikernel --root'\nsle
 adb push -q "$TMP/kill-fast.sh" $M/kill-fast.sh
 adb push -q "$REPO/scripts/kill-guests.sh" $D/kill-guests.sh
 # The host takes SIGTERM as a quiesce, writing its pipeline cache (up to 2.5 s): a new one waits
-# for it to end, as it still holds the socket, and kills it past 3 s.
+# for it to end, as it still holds the socket, and kills it past 3 s; then waits for that too (up
+# to 2 s more: a thread in a driver's call can hold it), keeping host.pid where it is still there.
 adb shell "sh $M/kill-fast.sh; if [ -f $M/host.pid ]; then p=\$(cat $M/host.pid); kill \$p 2>/dev/null; \
   i=0; while kill -0 \$p 2>/dev/null && [ \$i -lt 30 ]; do sleep 0.1; i=\$((i+1)); done; \
-  kill -9 \$p 2>/dev/null; fi; rm -f $M/host.pid; true"
+  kill -9 \$p 2>/dev/null; \
+  i=0; while kill -0 \$p 2>/dev/null && [ \$i -lt 20 ]; do sleep 0.1; i=\$((i+1)); done; \
+  if kill -0 \$p 2>/dev/null; then echo \"the old host (\$p) did not end\"; exit 1; fi; fi; \
+  rm -f $M/host.pid" || exit 1
 [ "${1:-}" = stop ] && exit 0
 # Core Animation without its offline pipeline manifest: one of its pipelines reads the alpha
 # plane of the framebuffer it draws into, which metal2vulkan refuses on this GPU (no

@@ -2677,12 +2677,19 @@ class Host {
 // library's caches are written once more (the pipeline cache keeps what this run compiled: a
 // driver whose compiles are slow, PowerVR's, otherwise compiles them again at every boot). A
 // thread of its own waits for the signal, blocked everywhere else before any thread starts:
-// the quiesce is not a call for a signal handler.
+// the quiesce is not a call for a signal handler. SIGUSR1 and SIGUSR2 (main's dump thread's) are
+// blocked here too, before this thread starts, so that neither reaches it, nor any other thread
+// the host starts, where its default action would end the host.
 static void exit_on_sigterm() {
+  sigset_t blocked;
+  sigemptyset(&blocked);
+  sigaddset(&blocked, SIGTERM);
+  sigaddset(&blocked, SIGUSR1);
+  sigaddset(&blocked, SIGUSR2);
+  pthread_sigmask(SIG_BLOCK, &blocked, nullptr);
   sigset_t set;
   sigemptyset(&set);
   sigaddset(&set, SIGTERM);
-  pthread_sigmask(SIG_BLOCK, &set, nullptr);
   std::thread([set] {
     int sig = 0;
     while (sigwait(&set, &sig) != 0 || sig != SIGTERM) {
@@ -2772,7 +2779,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   // SIGUSR1 (the rings) and SIGUSR2 (the threads) are taken by one thread that waits for them
-  // (blocked in every other, from here).
+  // (blocked in every other since exit_on_sigterm; one sent before then waits for it).
   sigset_t dump_set;
   sigemptyset(&dump_set);
   sigaddset(&dump_set, SIGUSR1);
