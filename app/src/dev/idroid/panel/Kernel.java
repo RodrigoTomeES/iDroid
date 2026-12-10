@@ -158,6 +158,10 @@ final class Kernel {
         }
     }
 
-    /** How long the GPU's host may take to write its caches and end (killAll). */
+    /**
+     * How long the GPU's host may take to write its caches and end (killAll): past its own quiesce
+     * deadline (2.5 s, gpu-host.cpp's exit_on_sigterm), so that a quiesce that takes its whole
+     * time still reaches the last write.
+     */
     private static final long HOST_EXIT_MS = 3000;
 }

@@ -32,10 +32,10 @@ index 7425666788532998c67a50129adf63e250d3d623..c287f94a1d5bbadfa23bb9c7487e2313
              device.cmd_pipeline_barrier2(
                  command,
 diff --git a/crates/metal2vulkan-runtime/src/cache.rs b/crates/metal2vulkan-runtime/src/cache.rs
-index a4b510afd6e73bde83b9c8b1375d338b150075ef..a9d05924f80e5fda203da686c8d355f3bc6c6290 100644
+index a4b510afd6e73bde83b9c8b1375d338b150075ef..784988530109433f64f2b74df188c825c6b91c6e 100644
 --- a/crates/metal2vulkan-runtime/src/cache.rs
 +++ b/crates/metal2vulkan-runtime/src/cache.rs
-@@ -21,17 +21,19 @@
+@@ -21,16 +21,21 @@
  //!
  //! The reaper writes the cache's data over the blob, a temporary file renamed over it and never
  //! appended to, once creation is quiet (no creation running and none for [`QUIET_NANOS`]) after a
@@ -52,17 +52,18 @@ index a4b510afd6e73bde83b9c8b1375d338b150075ef..a9d05924f80e5fda203da686c8d355f3
 -//! leaves, where the cache stays within its bound: the looks' to at most twice the last one's,
 -//! and the last write's to what it leaves. A crash between writes loses the pipelines made since
 -//! the last, at most those made since the cache's size last doubled. No guest call waits for a
--//! write.
 +//! So the data of a device's writes over its life comes to at most six times the data it leaves,
 +//! where the cache stays within its bound: the looks' to at most five times the last one's (each
 +//! write at most four fifths of the next), and the last write's to what it leaves. A crash between
-+//! writes loses the pipelines made since the last, at most a fifth of the cache. A host that is
-+//! killed rather than quiesced (an Android app's, ended by the system or by force-stop) keeps all
-+//! but those. No guest call waits for a write.
++//! writes loses the pipelines made since the last. After a look that wrote nothing, those are less
++//! than a quarter of the last write's size, under a fifth of the cache; a kill during a burst of
++//! creation, before the quiet period ends and a look writes, loses everything made since the last
++//! write, which can be more. A host that is killed rather than quiesced (an Android app's, ended
++//! by the system or by force-stop) keeps what its last write holds. No guest call waits for a
+ //! write.
  //!
  //! **Reads exclude creations.** Every creation holds a lock shared ([`Caches::creations`]) from
- //! before it takes a cache until it ends, and the reaper's look holds it exclusive around its
-@@ -167,6 +169,11 @@ pub(crate) const PIPELINE_CACHE_BOUND: u64 = 256 << 20;
+@@ -167,6 +172,11 @@ pub(crate) const PIPELINE_CACHE_BOUND: u64 = 256 << 20;
  /// How long pipeline creation stays quiet, no creation running and none ending, before the
  /// reaper looks at the cache: 20 ms, in nanoseconds of [`host_time`].
  const QUIET_NANOS: u64 = 20_000_000;
@@ -74,7 +75,7 @@ index a4b510afd6e73bde83b9c8b1375d338b150075ef..a9d05924f80e5fda203da686c8d355f3
  /// The age past which a blob's temporary file ([`write_whole`]) is a write's that ended before its
  /// rename, its process killed or crashed, and the seed's prune removes it ([`prune_blobs`]): a
  /// write's file lives only for that write. A younger one, of a write another process may still
-@@ -1763,7 +1770,7 @@ impl Caches {
+@@ -1763,7 +1773,7 @@ impl Caches {
  
      /// On the reaper, creation quiet: where no creation began since, holds [`Caches::creations`]
      /// exclusive while it reads the cache's size, and past the bound starts a fresh cache, else
@@ -83,7 +84,7 @@ index a4b510afd6e73bde83b9c8b1375d338b150075ef..a9d05924f80e5fda203da686c8d355f3
      /// creations go on, writes the blob, and destroys each replaced cache no creation holds. Where
      /// a creation began since creation was quiet, the look is skipped and counted
      /// (`Metrics::pipeline_cache_looks_skipped`), and the reaper looks again once creation is quiet
-@@ -1832,7 +1839,10 @@ impl Caches {
+@@ -1832,7 +1842,10 @@ impl Caches {
          let written = lock(&self.pipelines).written;
          let path = self
              .blob_to_write()

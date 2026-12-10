@@ -2688,7 +2688,9 @@ static void exit_on_sigterm() {
     while (sigwait(&set, &sig) != 0 || sig != SIGTERM) {
     }
     fprintf(stderr, "gpu-host: SIGTERM: quiescing, then exiting\n");
-    bool clean = rvg_quiesce_for_exit(5000);
+    // Within the app's wait before it kills the host (Kernel.HOST_EXIT_MS, 3 s), so that the
+    // runtime's last write of its pipeline cache, at the quiesce's end, is not cut off.
+    bool clean = rvg_quiesce_for_exit(2500);
     fprintf(stderr, "gpu-host: quiesced (%s)\n", clean ? "clean" : "not clean");
     _exit(0);
   }).detach();
